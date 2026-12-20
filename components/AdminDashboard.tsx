@@ -1391,11 +1391,43 @@ solve()`
     }
   });
 
-  const insertLessonAt = (moduleIndex: number, lessonIndex: number, type: 'article' | 'problem') => {
+  const createMCQLesson = (): Lesson => {
+    const optionAId = `o-a-${generateId()}`;
+    return {
+      id: `mcq-${generateId()}`,
+      title: 'MCQ Challenge: New Task',
+      duration: '15 min',
+      type: 'mcq',
+      content: '<h3>Multiple Choice Challenge</h3><p>Choose the best answer for each question.</p>',
+      challenge: {
+        prompt: 'Answer every question. The correct answer and explanation appear immediately.',
+        points: 10,
+        mcqMode: 'practice',
+        mcqQuestions: [{
+          id: `q-${generateId()}`,
+          question: 'New question',
+          options: [
+            { id: optionAId, text: 'Option A' },
+            { id: `o-${generateId()}`, text: 'Option B' },
+            { id: `o-${generateId()}`, text: 'Option C' }
+          ],
+          correctOptionId: optionAId,
+          explanation: 'Explain why this is the correct answer.'
+        }]
+      }
+    };
+  };
+
+  const insertLessonAt = (moduleIndex: number, lessonIndex: number, type: 'article' | 'problem' | 'mcq') => {
     if (!editingCourse) return;
     const updatedModules = [...editingCourse.modules];
     const lessons = [...updatedModules[moduleIndex].lessons];
-    lessons.splice(lessonIndex, 0, type === 'article' ? createArticleLesson() : createProblemLesson());
+    const newLesson = type === 'article'
+      ? createArticleLesson()
+      : type === 'problem'
+        ? createProblemLesson()
+        : createMCQLesson();
+    lessons.splice(lessonIndex, 0, newLesson);
     updatedModules[moduleIndex] = { ...updatedModules[moduleIndex], lessons };
     setEditingCourse({ ...editingCourse, modules: updatedModules });
   };
@@ -2771,6 +2803,12 @@ solve()`
                                     >
                                       + Problem
                                     </button>
+                                    <button
+                                      onClick={() => insertLessonAt(mIdx, lIdx, 'mcq')}
+                                      className="text-[10px] text-violet-700 hover:text-violet-900 font-bold cursor-pointer"
+                                    >
+                                      + MCQ
+                                    </button>
                                   </div>
                                 )}
                                 <div className={`p-3 rounded-xl border space-y-2.5 transition-all ${
@@ -3289,33 +3327,8 @@ solve()`
                               <span className="text-slate-300">|</span>
                               <button
                                 onClick={() => {
-                                  const questionId = `q-${generateId()}`;
-                                  const optionAId = `o-a-${generateId()}`;
-                                  const newLesson: Lesson = {
-                                    id: `mcq-${generateId()}`,
-                                    title: 'MCQ Challenge: New Task',
-                                    duration: '15 min',
-                                    type: 'mcq',
-                                    content: '<h3>Multiple Choice Challenge</h3><p>Choose the best answer for each question.</p>',
-                                    challenge: {
-                                      prompt: 'Answer every question. The correct answer and explanation appear immediately.',
-                                      points: 10,
-                                      mcqMode: 'practice',
-                                      mcqQuestions: [{
-                                        id: questionId,
-                                        question: 'New question',
-                                        options: [
-                                          { id: optionAId, text: 'Option A' },
-                                          { id: `o-${generateId()}`, text: 'Option B' },
-                                          { id: `o-${generateId()}`, text: 'Option C' }
-                                        ],
-                                        correctOptionId: optionAId,
-                                        explanation: 'Explain why this is the correct answer.'
-                                      }]
-                                    }
-                                  };
                                   const updated = [...editingCourse.modules];
-                                  updated[mIdx].lessons.push(newLesson);
+                                  updated[mIdx].lessons.push(createMCQLesson());
                                   setEditingCourse({ ...editingCourse, modules: updated });
                                 }}
                                 className="text-[11px] text-violet-700 font-bold hover:underline cursor-pointer"
