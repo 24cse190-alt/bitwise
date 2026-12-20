@@ -682,6 +682,8 @@ const Courses: React.FC<CoursesProps> = ({
                               <i className="fa-solid fa-terminal text-cyan-600 text-xs shrink-0"></i>
                             ) : lesson.type === 'algorithm' ? (
                               <i className="fa-solid fa-list-ol text-cyan-600 text-xs shrink-0"></i>
+                            ) : lesson.type === 'mcq' ? (
+                              <i className="fa-solid fa-list-check text-violet-600 text-xs shrink-0"></i>
                             ) : lesson.type === 'flowchart' ? (
                               <i className="fa-solid fa-diagram-project text-cyan-600 text-xs shrink-0"></i>
                             ) : (
@@ -713,9 +715,17 @@ const Courses: React.FC<CoursesProps> = ({
                                 {isLessonPastDeadline ? 'Deadline passed' : 'Not scheduled'}
                               </span>
                             )}
-                            {(lesson.type === 'algorithm' || lesson.type === 'pseudocode' || lesson.type === 'flowchart') && (
-                              <span className="px-1.5 py-0.5 bg-cyan-50 text-cyan-700 font-mono text-[9px] font-bold rounded">
-                                {lesson.type === 'flowchart' ? 'Flowchart' : lesson.type === 'algorithm' ? 'Algorithm' : 'Pseudo-code'}
+                            {(lesson.type === 'algorithm' || lesson.type === 'pseudocode' || lesson.type === 'flowchart' || lesson.type === 'mcq') && (
+                              <span className={`px-1.5 py-0.5 font-mono text-[9px] font-bold rounded ${
+                                lesson.type === 'mcq'
+                                  ? lesson.challenge?.mcqMode === 'test'
+                                    ? 'bg-violet-100 text-violet-700'
+                                    : 'bg-sky-50 text-sky-700'
+                                  : 'bg-cyan-50 text-cyan-700'
+                              }`}>
+                                {lesson.type === 'mcq'
+                                  ? lesson.challenge?.mcqMode === 'test' ? 'Test' : 'Practice'
+                                  : lesson.type === 'flowchart' ? 'Flowchart' : lesson.type === 'algorithm' ? 'Algorithm' : 'Pseudo-code'}
                               </span>
                             )}
                             {lesson.isPro && !isPro && (
@@ -809,7 +819,7 @@ const Courses: React.FC<CoursesProps> = ({
                   onOpenPlayground={onOpenPlayground}
                   onActivateWorkspace={() => { /* handled by parent via view state if needed */ }}
                 />
-              ) : selectedLesson.type === 'algorithm' || selectedLesson.type === 'pseudocode' || selectedLesson.type === 'flowchart' ? (
+              ) : selectedLesson.type === 'algorithm' || selectedLesson.type === 'pseudocode' || selectedLesson.type === 'flowchart' || selectedLesson.type === 'mcq' ? (
                 <CreativeChallengeWorkspace
                   lesson={selectedLesson}
                   course={selectedCourse}

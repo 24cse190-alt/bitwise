@@ -79,13 +79,29 @@ export interface CreativeChallengeMetadata {
   points?: number;
   expectedElements?: string[];
   requiredNodes?: string[];
+  mcqMode?: 'practice' | 'test';
+  mcqQuestions?: MCQQuestion[];
+}
+
+export interface MCQOption {
+  id: string;
+  text: string;
+}
+
+export interface MCQQuestion {
+  id: string;
+  question: string;
+  options: MCQOption[];
+  correctOptionId: string;
+  explanation: string;
+  points?: number;
 }
 
 export interface Lesson {
   id: string;
   title: string;
   duration: string;
-  type: 'video' | 'article' | 'problem' | 'algorithm' | 'pseudocode' | 'flowchart';
+  type: 'video' | 'article' | 'problem' | 'algorithm' | 'pseudocode' | 'flowchart' | 'mcq';
   isPractice?: boolean;
   isPro?: boolean;
   deadlineDate?: string;
@@ -266,9 +282,18 @@ export interface CreativeChallengeSubmission {
   lessonTitle: string;
   courseId: string;
   courseTitle?: string;
-  challengeType: 'algorithm' | 'pseudocode' | 'flowchart';
+  challengeType: 'algorithm' | 'pseudocode' | 'flowchart' | 'mcq';
   answerText?: string;
   flowNodes?: CreativeFlowNode[];
+  mcqAnswers?: Record<string, string>;
+  mcqQuestions?: MCQQuestion[];
+  mcqMode?: 'practice' | 'test';
+  mcqCorrectCount?: number;
+  mcqTotalQuestions?: number;
+  mcqScorePercent?: number;
+  tabSwitchesDuringTest?: number;
+  fullscreenExitsDuringTest?: number;
+  splitScreenDetectionsDuringTest?: number;
   points: number;
   submittedAt: string;
   status: 'SUBMITTED' | 'REVIEWED';

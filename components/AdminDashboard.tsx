@@ -38,6 +38,7 @@ import Judge0SettingsModal from './Judge0SettingsModal';
 import { fetchInstructorsList } from '../services/firebase';
 import { InstructorAccount } from '../types';
 import { getModuleCurriculumCounts } from '../services/progressService';
+import { parseMCQImportText } from '../services/mcqImportService';
 
 interface AdminDashboardProps {
   courses: Course[];
@@ -63,6 +64,12 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [practiceTitle, setPracticeTitle] = useState('');
   const [editingCourse, setEditingCourse] = useState<Course | null>(null);
   const [isEditingNew, setIsEditingNew] = useState<boolean>(false);
+  const [mcqImportText, setMcqImportText] = useState('');
+  const [mcqImportMessage, setMcqImportMessage] = useState<{
+    lessonId: string;
+    type: 'error' | 'success';
+    text: string;
+  } | null>(null);
   const [assignModalCourse, setAssignModalCourse] = useState<Course | null>(null);
   const [courseImportPreview, setCourseImportPreview] = useState<Course | null>(null);
   const [courseImportError, setCourseImportError] = useState<string | null>(null);
@@ -1461,7 +1468,7 @@ solve()`
 
         const lessonIds = imported.modules.flatMap((module: any) => Array.isArray(module.lessons) ? module.lessons.map((lesson: any) => lesson.id) : []);
         if (imported.modules.some((module: any) => !module.id || !module.title || !Array.isArray(module.lessons))) throw new Error('Every module needs an id, title, and lessons array.');
-        if (imported.modules.some((module: any) => module.lessons.some((lesson: any) => !lesson.id || !lesson.title || !['article', 'video', 'problem', 'algorithm', 'pseudocode', 'flowchart'].includes(lesson.type)))) {
+        if (imported.modules.some((module: any) => module.lessons.some((lesson: any) => !lesson.id || !lesson.title || !['article', 'video', 'problem', 'algorithm', 'pseudocode', 'flowchart', 'mcq'].includes(lesson.type)))) {
           throw new Error('Every lesson needs an id, title, and valid type.');
         }
         const duplicateLessonIds = lessonIds.filter((id: string, index: number) => lessonIds.indexOf(id) !== index);
@@ -1703,7 +1710,7 @@ solve()`
     const challengeIds = new Set(
       selectedReportModule.lessons
         .filter(lesson => lesson.type === 'problem' || lesson.type === 'algorithm' ||
-          lesson.type === 'pseudocode' || lesson.type === 'flowchart')
+          lesson.type === 'pseudocode' || lesson.type === 'flowchart' || lesson.type === 'mcq')
         .map(lesson => lesson.id)
     );
     const completedChallengeCount = filteredStudents.reduce(
@@ -2720,7 +2727,7 @@ solve()`
                         <div className="space-y-2 pl-2">
                           {mod.lessons.map((lesson, lIdx) => {
                             const isProblem = lesson.type === 'problem';
-                            const isCreativeChallenge = lesson.type === 'algorithm' || lesson.type === 'pseudocode' || lesson.type === 'flowchart';
+                            const isCreativeChallenge = lesson.type === 'algorithm' || lesson.type === 'pseudocode' || lesson.type === 'flowchart' || lesson.type === 'mcq';
                             const tcCount = lesson.problem?.testCases?.length || 0;
                             const sampleCount = lesson.problem?.testCases?.filter(t => !t.isHidden).length || 0;
                             const hiddenCount = lesson.problem?.testCases?.filter(t => t.isHidden).length || 0;
@@ -2833,7 +2840,7 @@ solve()`
 
                                 {isCreativeChallenge && (
                                   <div className="p-3 rounded-lg border border-cyan-200 bg-cyan-50/60 space-y-2">
-                                    <div className="text-[11px] font-bold text-cyan-900">{lesson.type === 'flowchart' ? 'Flowchart' : lesson.type === 'algorithm' ? 'Algorithm writing' : 'Pseudo-code'} challenge settings</div>
+                                    <div className="text-[11px] font-bold text-cyan-900">{lesson.type === 'mcq' ? 'MCQ' : lesson.type === 'flowchart' ? 'Flowchart' : lesson.type === 'algorithm' ? 'Algorithm writing' : 'Pseudo-code'} challenge settings</div>
                                     <input
                                       value={lesson.challenge?.prompt || ''}
                                       readOnly={isInstructor}
@@ -2846,7 +2853,11 @@ solve()`
                                       placeholder="Task instruction shown to the student"
                                     />
                                     <div className="flex items-center gap-2">
-                                      <label className="text-[11px] text-cyan-900 font-semibold">Points</label>
+                                      <label className="text-[11px] text-cyan-900 font-semibold">
+                                        {lesson.type === 'mcq'
+                                          ? lesson.challenge?.mcqMode === 'test' ? 'Max XP' : 'Points (not awarded)'
+                                          : 'Points'}
+                                      </label>
                                       <input
                                         type="number"
                                         min={1}
@@ -2860,6 +2871,212 @@ solve()`
                                         className="w-20 text-xs p-2 border border-cyan-200 rounded bg-white"
                                       />
                                     </div>
+                                    {lesson.type === 'mcq' && (
+                                      <div className="space-y-3 pt-2">
+                                        <label className="flex items-center gap-2 text-[11px] font-semibold text-violet-900">
+                                          Mode
+                                          <select
+                                            value={lesson.challenge?.mcqMode || 'practice'}
+                                            disabled={isInstructor}
+                                            onChange={e => {
+                                              const updated = [...editingCourse.modules];
+                                              updated[mIdx].lessons[lIdx].challenge = {
+                                                ...(updated[mIdx].lessons[lIdx].challenge || {}),
+                                                mcqMode: e.target.value === 'test' ? 'test' : 'practice'
+                                              };
+                                              setEditingCourse({ ...editingCourse, modules: updated });
+                                            }}
+                                            className="rounded border border-violet-200 bg-white px-2 py-1 text-xs"
+                                          >
+                                            <option value="practice">Practice (unscored)</option>
+                                            <option value="test">Test (scored)</option>
+                                          </select>
+                                        </label>
+                                          {!isInstructor && (
+                                            <div className="rounded-lg border border-violet-200 bg-white p-3 space-y-2">
+                                              <div>
+                                                <div className="text-[11px] font-bold text-violet-900">Import questions from text</div>
+                                                <p className="text-[10px] text-slate-500 mt-0.5">
+                                                  Use numbered questions, A) options, Answer: B), and Solution: or Explanation: sections. Imported questions are added to the existing list.
+                                                </p>
+                                              </div>
+                                              <textarea
+                                                value={mcqImportText}
+                                                onChange={e => {
+                                                  setMcqImportText(e.target.value);
+                                                  setMcqImportMessage(null);
+                                                }}
+                                                rows={6}
+                                                className="w-full rounded border border-slate-200 p-2 text-xs font-mono"
+                                                placeholder={'### 1. Question text\nA) Option one\nB) Option two\nC) Option three\nD) Option four\n\nAnswer: B) Option two\n\nSolution:\nExplain how to solve it.'}
+                                              />
+                                              <div className="flex items-center justify-between gap-3">
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    const parsed = parseMCQImportText(mcqImportText);
+                                                    if (parsed.errors.length) {
+                                                      const details = parsed.errors.slice(0, 4).join(' ');
+                                                      setMcqImportMessage({
+                                                        lessonId: lesson.id,
+                                                        type: 'error',
+                                                        text: `${details}${parsed.errors.length > 4 ? ` And ${parsed.errors.length - 4} more issue(s).` : ''} No questions were imported.`
+                                                      });
+                                                      return;
+                                                    }
+
+                                                    const importedQuestions = parsed.questions.map(question => {
+                                                      const options = question.options.map(text => ({ id: `o-${generateId()}`, text }));
+                                                      return {
+                                                        id: `q-${generateId()}`,
+                                                        question: question.question,
+                                                        options,
+                                                        correctOptionId: options[question.correctOptionIndex].id,
+                                                        explanation: question.explanation
+                                                      };
+                                                    });
+                                                    const updated = [...editingCourse.modules];
+                                                    const challenge = updated[mIdx].lessons[lIdx].challenge || {};
+                                                    updated[mIdx].lessons[lIdx].challenge = {
+                                                      ...challenge,
+                                                      mcqQuestions: [...(challenge.mcqQuestions || []), ...importedQuestions]
+                                                    };
+                                                    setEditingCourse({ ...editingCourse, modules: updated });
+                                                    setMcqImportText('');
+                                                    setMcqImportMessage({
+                                                      lessonId: lesson.id,
+                                                      type: 'success',
+                                                      text: `Imported ${importedQuestions.length} question${importedQuestions.length === 1 ? '' : 's'}.`
+                                                    });
+                                                  }}
+                                                  className="rounded-lg bg-violet-600 px-3 py-2 text-[11px] font-bold text-white hover:bg-violet-700"
+                                                >
+                                                  Import MCQs
+                                                </button>
+                                                {mcqImportMessage?.lessonId === lesson.id && (
+                                                  <p className={`text-[10px] ${mcqImportMessage.type === 'error' ? 'text-rose-700' : 'text-emerald-700'}`} role={mcqImportMessage.type === 'error' ? 'alert' : 'status'}>
+                                                    {mcqImportMessage.text}
+                                                  </p>
+                                                )}
+                                              </div>
+                                            </div>
+                                          )}
+                                        {(lesson.challenge?.mcqQuestions || []).map((question, questionIndex) => (
+                                          <div key={question.id} className="rounded-lg border border-violet-200 bg-white p-3 space-y-2">
+                                            <div className="flex items-center justify-between">
+                                              <span className="text-[11px] font-black text-violet-800">Question {questionIndex + 1}</span>
+                                              {!isInstructor && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    const updated = [...editingCourse.modules];
+                                                    const questions = (updated[mIdx].lessons[lIdx].challenge?.mcqQuestions || [])
+                                                      .filter(item => item.id !== question.id);
+                                                    updated[mIdx].lessons[lIdx].challenge = {
+                                                      ...(updated[mIdx].lessons[lIdx].challenge || {}),
+                                                      mcqQuestions: questions
+                                                    };
+                                                    setEditingCourse({ ...editingCourse, modules: updated });
+                                                  }}
+                                                  className="text-[10px] font-bold text-rose-600 hover:text-rose-800"
+                                                >
+                                                  Remove
+                                                </button>
+                                              )}
+                                            </div>
+                                            <input
+                                              value={question.question}
+                                              readOnly={isInstructor}
+                                              onChange={e => {
+                                                const updated = [...editingCourse.modules];
+                                                const questions = [...(updated[mIdx].lessons[lIdx].challenge?.mcqQuestions || [])];
+                                                questions[questionIndex] = { ...questions[questionIndex], question: e.target.value };
+                                                updated[mIdx].lessons[lIdx].challenge = { ...(updated[mIdx].lessons[lIdx].challenge || {}), mcqQuestions: questions };
+                                                setEditingCourse({ ...editingCourse, modules: updated });
+                                              }}
+                                              className="w-full rounded border border-slate-200 p-2 text-xs"
+                                              placeholder="Question text"
+                                            />
+                                            <div className="space-y-1.5">
+                                              {question.options.map((option, optionIndex) => (
+                                                <div key={option.id} className="flex items-center gap-2">
+                                                  <input
+                                                    type="radio"
+                                                    name={`${lesson.id}-${question.id}`}
+                                                    checked={question.correctOptionId === option.id}
+                                                    disabled={isInstructor}
+                                                    onChange={() => {
+                                                      const updated = [...editingCourse.modules];
+                                                      const questions = [...(updated[mIdx].lessons[lIdx].challenge?.mcqQuestions || [])];
+                                                      questions[questionIndex] = { ...questions[questionIndex], correctOptionId: option.id };
+                                                      updated[mIdx].lessons[lIdx].challenge = { ...(updated[mIdx].lessons[lIdx].challenge || {}), mcqQuestions: questions };
+                                                      setEditingCourse({ ...editingCourse, modules: updated });
+                                                    }}
+                                                  />
+                                                  <span className="w-5 text-[10px] font-black text-slate-400">{String.fromCharCode(65 + optionIndex)}</span>
+                                                  <input
+                                                    value={option.text}
+                                                    readOnly={isInstructor}
+                                                    onChange={e => {
+                                                      const updated = [...editingCourse.modules];
+                                                      const questions = [...(updated[mIdx].lessons[lIdx].challenge?.mcqQuestions || [])];
+                                                      const options = [...questions[questionIndex].options];
+                                                      options[optionIndex] = { ...options[optionIndex], text: e.target.value };
+                                                      questions[questionIndex] = { ...questions[questionIndex], options };
+                                                      updated[mIdx].lessons[lIdx].challenge = { ...(updated[mIdx].lessons[lIdx].challenge || {}), mcqQuestions: questions };
+                                                      setEditingCourse({ ...editingCourse, modules: updated });
+                                                    }}
+                                                    className="flex-1 rounded border border-slate-200 p-2 text-xs"
+                                                    placeholder={`Option ${String.fromCharCode(65 + optionIndex)}`}
+                                                  />
+                                                </div>
+                                              ))}
+                                            </div>
+                                            <textarea
+                                              value={question.explanation}
+                                              readOnly={isInstructor}
+                                              onChange={e => {
+                                                const updated = [...editingCourse.modules];
+                                                const questions = [...(updated[mIdx].lessons[lIdx].challenge?.mcqQuestions || [])];
+                                                questions[questionIndex] = { ...questions[questionIndex], explanation: e.target.value };
+                                                updated[mIdx].lessons[lIdx].challenge = { ...(updated[mIdx].lessons[lIdx].challenge || {}), mcqQuestions: questions };
+                                                setEditingCourse({ ...editingCourse, modules: updated });
+                                              }}
+                                              className="w-full rounded border border-slate-200 p-2 text-xs"
+                                              placeholder="Explanation shown after an answer is chosen"
+                                              rows={2}
+                                            />
+                                          </div>
+                                        ))}
+                                        {!isInstructor && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const updated = [...editingCourse.modules];
+                                              const questions = [...(updated[mIdx].lessons[lIdx].challenge?.mcqQuestions || [])];
+                                              const questionId = `q-${generateId()}`;
+                                              const optionId = `o-${generateId()}`;
+                                              questions.push({
+                                                id: questionId,
+                                                question: 'New question',
+                                                options: [
+                                                  { id: optionId, text: 'Option A' },
+                                                  { id: `o-${generateId()}`, text: 'Option B' },
+                                                  { id: `o-${generateId()}`, text: 'Option C' }
+                                                ],
+                                                correctOptionId: optionId,
+                                                explanation: 'Explain why this is the correct answer.'
+                                              });
+                                              updated[mIdx].lessons[lIdx].challenge = { ...(updated[mIdx].lessons[lIdx].challenge || {}), mcqQuestions: questions };
+                                              setEditingCourse({ ...editingCourse, modules: updated });
+                                            }}
+                                            className="rounded-lg border border-violet-300 bg-violet-50 px-3 py-2 text-[11px] font-bold text-violet-700"
+                                          >
+                                            <i className="fa-solid fa-plus mr-1"></i>Add Question
+                                          </button>
+                                        )}
+                                      </div>
+                                    )}
                                   </div>
                                 )}
 
@@ -3046,6 +3263,42 @@ solve()`
                                 className="text-[11px] text-cyan-700 font-bold hover:underline cursor-pointer"
                               >
                                 + Add Flowchart Task
+                              </button>
+                              <span className="text-slate-300">|</span>
+                              <button
+                                onClick={() => {
+                                  const questionId = `q-${generateId()}`;
+                                  const optionAId = `o-a-${generateId()}`;
+                                  const newLesson: Lesson = {
+                                    id: `mcq-${generateId()}`,
+                                    title: 'MCQ Challenge: New Task',
+                                    duration: '15 min',
+                                    type: 'mcq',
+                                    content: '<h3>Multiple Choice Challenge</h3><p>Choose the best answer for each question.</p>',
+                                    challenge: {
+                                      prompt: 'Answer every question. The correct answer and explanation appear immediately.',
+                                      points: 10,
+                                      mcqMode: 'practice',
+                                      mcqQuestions: [{
+                                        id: questionId,
+                                        question: 'New question',
+                                        options: [
+                                          { id: optionAId, text: 'Option A' },
+                                          { id: `o-${generateId()}`, text: 'Option B' },
+                                          { id: `o-${generateId()}`, text: 'Option C' }
+                                        ],
+                                        correctOptionId: optionAId,
+                                        explanation: 'Explain why this is the correct answer.'
+                                      }]
+                                    }
+                                  };
+                                  const updated = [...editingCourse.modules];
+                                  updated[mIdx].lessons.push(newLesson);
+                                  setEditingCourse({ ...editingCourse, modules: updated });
+                                }}
+                                className="text-[11px] text-violet-700 font-bold hover:underline cursor-pointer"
+                              >
+                                + Add MCQ Challenge
                               </button>
                             </div>
                           )}
@@ -3895,7 +4148,7 @@ solve()`
                         </div>
                         <div className="mt-1 text-[11px] text-violet-800">
                           {reportModuleSummary.studentCount} filtered students · {selectedReportModule.lessons.length} lessons · {selectedReportModule.lessons.filter(lesson =>
-                            lesson.type === 'problem' || lesson.type === 'algorithm' || lesson.type === 'pseudocode' || lesson.type === 'flowchart'
+                            lesson.type === 'problem' || lesson.type === 'algorithm' || lesson.type === 'pseudocode' || lesson.type === 'flowchart' || lesson.type === 'mcq'
                           ).length} challenges · {reportModuleSummary.completedChallengeCount}/{reportModuleSummary.possibleChallengeCount} challenge completions
                         </div>
                       </div>
@@ -4141,10 +4394,10 @@ solve()`
                                         </div>
                                         <div className="text-[10px] text-violet-700">
                                           {unitProgress.lessons.filter(lesson =>
-                                            ['problem', 'algorithm', 'pseudocode', 'flowchart'].includes(lesson.type)
+                                            ['problem', 'algorithm', 'pseudocode', 'flowchart', 'mcq'].includes(lesson.type)
                                           ).filter(lesson => student.completedLessonIds?.includes(lesson.id)).length}/
                                           {unitProgress.lessons.filter(lesson =>
-                                            ['problem', 'algorithm', 'pseudocode', 'flowchart'].includes(lesson.type)
+                                            ['problem', 'algorithm', 'pseudocode', 'flowchart', 'mcq'].includes(lesson.type)
                                           ).length} challenges completed
                                         </div>
                                         <div className="mt-1 space-y-0.5">
@@ -5097,7 +5350,7 @@ solve()`
                   <div>
                     <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-3 flex items-center gap-2">
                       <i className="fa-solid fa-diagram-project text-cyan-600"></i>
-                      Algorithm, Pseudo-code & Flowchart Submissions
+                      Creative Challenge & MCQ Submissions
                     </h3>
                     {selectedStudentForDetails.creativeSubmissions && selectedStudentForDetails.creativeSubmissions.length > 0 ? (
                       <div className="space-y-3">
@@ -5109,7 +5362,13 @@ solve()`
                                 <div className="text-[10px] text-slate-500 uppercase">{submission.challengeType} · {new Date(submission.submittedAt).toLocaleString()}</div>
                               </div>
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="px-2 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold">{submission.status} · {submission.points} points</span>
+                                <span className="px-2 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                                  {submission.challengeType === 'mcq'
+                                    ? submission.mcqMode === 'test'
+                                      ? `Score · ${submission.mcqCorrectCount ?? 0}/${submission.mcqTotalQuestions ?? 0} · ${submission.mcqScorePercent ?? 0}%`
+                                      : 'Practice · Unscored'
+                                    : `${submission.status} · ${submission.points} points`}
+                                </span>
                                 {selectedStudentForDetails.redoCreativeChallengeLessonIds?.includes(submission.lessonId) ? (
                                   <span className="px-2 py-1 rounded-full bg-violet-100 text-violet-800 border border-violet-200 text-[10px] font-bold">Redo requested</span>
                                 ) : (
@@ -5126,7 +5385,48 @@ solve()`
                                 )}
                               </div>
                             </div>
-                            {submission.answerText ? (
+                            {submission.challengeType === 'mcq' ? (
+                              <div className="m-3 space-y-3">
+                                {submission.mcqMode === 'test' && (
+                                  <p className="text-[10px] font-semibold text-slate-500">
+                                    Tab switches: {submission.tabSwitchesDuringTest ?? 0} · Fullscreen exits: {submission.fullscreenExitsDuringTest ?? 0} · Split-screen detections: {submission.splitScreenDetectionsDuringTest ?? 0}
+                                  </p>
+                                )}
+                                {(submission.mcqQuestions || []).map((question, questionIndex) => {
+                                  const selectedOptionId = submission.mcqAnswers?.[question.id];
+                                  const selectedOption = question.options.find(option => option.id === selectedOptionId);
+                                  const isCorrect = selectedOptionId === question.correctOptionId;
+                                  return (
+                                    <section key={question.id} className="rounded-lg border border-violet-200 bg-violet-50/50 p-3">
+                                      <div className="text-xs font-bold text-slate-900">
+                                        {questionIndex + 1}. {question.question}
+                                      </div>
+                                      <div className="mt-2 flex flex-wrap gap-2 text-[11px]">
+                                        <span className={`rounded-full px-2 py-1 font-bold ${isCorrect ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
+                                          Selected: {selectedOption?.text || 'Not answered'}
+                                        </span>
+                                        {!isCorrect && (
+                                          <span className="rounded-full bg-emerald-100 px-2 py-1 font-bold text-emerald-800">
+                                            Correct: {question.options.find(option => option.id === question.correctOptionId)?.text || 'Not configured'}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <p className="mt-2 text-[11px] leading-relaxed text-slate-600">{question.explanation}</p>
+                                    </section>
+                                  );
+                                })}
+                                {!(submission.mcqQuestions || []).length && (
+                                  Object.entries(submission.mcqAnswers || {}).map(([questionId, optionId]) => (
+                                    <div key={questionId} className="rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs">
+                                      <span className="font-bold text-violet-900">Question:</span>{' '}
+                                      <span className="text-slate-600">{questionId}</span>
+                                      <span className="ml-2 font-bold text-violet-900">Selected option:</span>{' '}
+                                      <span className="font-mono text-slate-700">{optionId}</span>
+                                    </div>
+                                  ))
+                                )}
+                              </div>
+                            ) : submission.answerText ? (
                               <pre className="m-3 p-3 rounded-lg bg-slate-950 text-emerald-300 text-xs whitespace-pre-wrap font-mono overflow-x-auto">{submission.answerText}</pre>
                             ) : submission.challengeType === 'flowchart' ? (
                               <div className="p-4 bg-slate-50">

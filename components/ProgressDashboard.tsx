@@ -489,14 +489,56 @@ const ProgressDashboard: React.FC<ProgressDashboardProps> = ({
                   <div>
                   <h3 className="text-sm font-bold text-slate-900">{submission.lessonTitle}</h3>
                   <p className="text-[10px] text-slate-500 uppercase mt-1">
-                    {submission.challengeType} · {new Date(submission.submittedAt).toLocaleString()}
+                    {submission.challengeType}
+                    {submission.challengeType === 'mcq' && submission.mcqMode
+                      ? ` · ${submission.mcqMode}`
+                      : ''}
+                    {' · '}{new Date(submission.submittedAt).toLocaleString()}
                   </p>
                   </div>
                   <span className="shrink-0 px-2 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold">
-                  {submission.status} · {submission.points} pts
+                    {submission.challengeType === 'mcq'
+                      ? submission.mcqMode === 'test'
+                        ? `Score · ${submission.mcqCorrectCount ?? 0}/${submission.mcqTotalQuestions ?? 0} · ${submission.mcqScorePercent ?? 0}%`
+                        : 'Practice · Unscored'
+                      : `${submission.status} · ${submission.points} pts`}
                   </span>
                 </div>
-                {submission.answerText ? (
+                {submission.challengeType === 'mcq' ? (
+                  <div className="m-3 space-y-3">
+                    {submission.mcqMode === 'test' && (
+                      <p className="text-[10px] font-semibold text-slate-500">
+                        Tab switches: {submission.tabSwitchesDuringTest ?? 0} · Fullscreen exits: {submission.fullscreenExitsDuringTest ?? 0} · Split-screen detections: {submission.splitScreenDetectionsDuringTest ?? 0}
+                      </p>
+                    )}
+                    {(submission.mcqQuestions || []).map((question, questionIndex) => {
+                      const selectedOptionId = submission.mcqAnswers?.[question.id];
+                      const selectedOption = question.options.find(option => option.id === selectedOptionId);
+                      const isCorrect = selectedOptionId === question.correctOptionId;
+                      return (
+                        <section key={question.id} className="rounded-lg border border-violet-200 bg-violet-50/50 p-3">
+                          <div className="text-xs font-bold text-slate-900">
+                            {questionIndex + 1}. {question.question}
+                          </div>
+                          <div className="mt-2 flex flex-wrap gap-2 text-[11px]">
+                            <span className={`rounded-full px-2 py-1 font-bold ${isCorrect ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
+                              Selected: {selectedOption?.text || 'Not answered'}
+                            </span>
+                            {!isCorrect && (
+                              <span className="rounded-full bg-emerald-100 px-2 py-1 font-bold text-emerald-800">
+                                Correct: {question.options.find(option => option.id === question.correctOptionId)?.text || 'Not configured'}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-2 text-[11px] leading-relaxed text-slate-600">{question.explanation}</p>
+                        </section>
+                      );
+                    })}
+                    {!(submission.mcqQuestions || []).length && (
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">No MCQ question snapshot recorded.</div>
+                    )}
+                  </div>
+                ) : submission.answerText ? (
                   <pre className="m-3 p-3 rounded-lg bg-slate-950 text-emerald-300 text-xs whitespace-pre-wrap font-mono overflow-x-auto">
                   {submission.answerText}
                   </pre>

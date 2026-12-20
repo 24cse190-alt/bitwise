@@ -256,7 +256,8 @@ export const isChallengeLesson = (lesson: Lesson): boolean =>
   lesson.type === 'problem' ||
   lesson.type === 'algorithm' ||
   lesson.type === 'pseudocode' ||
-  lesson.type === 'flowchart';
+  lesson.type === 'flowchart' ||
+  lesson.type === 'mcq';
 
 export const getModuleCurriculumCounts = (module: Course['modules'][number]) => ({
   lessons: module.lessons.length,
@@ -547,14 +548,33 @@ export const submitCreativeChallenge = (
   userOrName: string | User,
   lesson: Lesson,
   course: Course,
-  answer: Pick<CreativeChallengeSubmission, 'answerText' | 'flowNodes'>
+  answer: Pick<
+    CreativeChallengeSubmission,
+    'answerText' | 'flowNodes' | 'mcqAnswers' | 'tabSwitchesDuringTest' | 'fullscreenExitsDuringTest' | 'splitScreenDetectionsDuringTest'
+  >
 ): { updatedProgress: UserProgress; newlyUnlockedLesson: Lesson | null } => {
   const username = typeof userOrName === 'string' ? userOrName : (userOrName?.username || 'guest');
   const currentProgress = loadUserProgress(username);
   const isRedoSubmission = currentProgress.redoCreativeChallengeLessonIds?.includes(lesson.id) === true;
+  const isMcq = lesson.type === 'mcq';
+  const mcqMode = lesson.challenge?.mcqMode || 'practice';
+  const questions = lesson.challenge?.mcqQuestions || [];
+  const mcqCorrectCount = isMcq && mcqMode === 'test'
+    ? questions.filter(question => answer.mcqAnswers?.[question.id] === question.correctOptionId).length
+    : undefined;
+  const mcqTotalQuestions = isMcq && mcqMode === 'test' ? questions.length : undefined;
+  const mcqScorePercent = mcqMode === 'test' && mcqTotalQuestions
+    ? Math.round(((mcqCorrectCount || 0) / mcqTotalQuestions) * 100)
+    : undefined;
+  const challengePoints = lesson.challenge?.points || 10;
+  const awardedPoints = isMcq
+    ? mcqMode === 'test' && mcqTotalQuestions
+      ? Math.round((challengePoints * (mcqCorrectCount || 0)) / mcqTotalQuestions)
+      : 0
+    : challengePoints;
   // Persist once after adding the creative answer so the completion write cannot
   // race with a second write that omits creativeSubmissions.
-  const completion = recordCompletion(userOrName, lesson.id, course, lesson.challenge?.points || 10, false);
+  const completion = recordCompletion(userOrName, lesson.id, course, awardedPoints, false);
   const submission: CreativeChallengeSubmission = {
     id: `creative-${lesson.id}-${Date.now()}`,
     lessonId: lesson.id,
@@ -564,7 +584,16 @@ export const submitCreativeChallenge = (
     challengeType: lesson.type as CreativeChallengeSubmission['challengeType'],
     answerText: answer.answerText,
     flowNodes: answer.flowNodes,
-    points: lesson.challenge?.points || 10,
+    mcqAnswers: answer.mcqAnswers,
+    mcqQuestions: lesson.challenge?.mcqQuestions,
+    mcqMode: isMcq ? mcqMode : undefined,
+    mcqCorrectCount,
+    mcqTotalQuestions,
+    mcqScorePercent,
+    tabSwitchesDuringTest: answer.tabSwitchesDuringTest,
+    fullscreenExitsDuringTest: answer.fullscreenExitsDuringTest,
+    splitScreenDetectionsDuringTest: answer.splitScreenDetectionsDuringTest,
+    points: awardedPoints,
     submittedAt: new Date().toISOString(),
     status: 'SUBMITTED'
   };

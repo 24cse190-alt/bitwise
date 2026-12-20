@@ -571,7 +571,7 @@ export const exportStudentsToExcel = (
         ? Math.round((completedLessons / totalLessons) * 100)
         : 0;
       const moduleChallengeIds = selectedModule?.lessons
-        .filter(lesson => ['problem', 'algorithm', 'pseudocode', 'flowchart'].includes(lesson.type))
+        .filter(lesson => ['problem', 'algorithm', 'pseudocode', 'flowchart', 'mcq'].includes(lesson.type))
         .map(lesson => lesson.id);
       const problemsSolved = moduleChallengeIds
         ? (s.completedLessonIds || []).filter(id => moduleChallengeIds.includes(id)).length
@@ -784,7 +784,7 @@ export const exportStudentsToExcel = (
           student.completedLessonIds?.includes(lesson.id)
         );
         const isChallenge = (lessonType: string) =>
-          ['problem', 'algorithm', 'pseudocode', 'flowchart'].includes(lessonType);
+          ['problem', 'algorithm', 'pseudocode', 'flowchart', 'mcq'].includes(lessonType);
         const completedChallenges = completedLessons.filter(lesson => isChallenge(lesson.type)).length;
         const totalChallenges = module.lessons.filter(lesson => isChallenge(lesson.type)).length;
         module.lessons.forEach(lesson => {
