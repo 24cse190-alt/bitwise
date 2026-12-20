@@ -42,7 +42,7 @@ import { parseMCQImportText } from '../services/mcqImportService';
 
 interface AdminDashboardProps {
   courses: Course[];
-  onUpdateCourses: (courses: Course[]) => void;
+  onUpdateCourses: (courses: Course[], options?: { skipFirestoreSave?: boolean }) => void;
   onRefreshCourses?: () => void;
   onLogout?: () => void;
   currentUser?: User | null;
@@ -64,6 +64,8 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [practiceTitle, setPracticeTitle] = useState('');
   const [editingCourse, setEditingCourse] = useState<Course | null>(null);
   const [isEditingNew, setIsEditingNew] = useState<boolean>(false);
+  const [isSavingCourse, setIsSavingCourse] = useState(false);
+  const [courseSaveError, setCourseSaveError] = useState<string | null>(null);
   const [mcqImportText, setMcqImportText] = useState('');
   const [mcqImportMessage, setMcqImportMessage] = useState<{
     lessonId: string;
@@ -1400,6 +1402,7 @@ solve()`
 
   // Course Management
   const handleCreateCourse = () => {
+    setCourseSaveError(null);
     const newCourse: Course = {
       id: `course-${generateId()}`,
       title: 'New Specialized Course',
@@ -1430,12 +1433,13 @@ solve()`
   };
 
   const handleEditCourse = (course: Course) => {
+    setCourseSaveError(null);
     setEditingCourse(JSON.parse(JSON.stringify(course)));
     setIsEditingNew(false);
   };
 
-  const handleSaveCourse = () => {
-    if (!editingCourse) return;
+  const handleSaveCourse = async () => {
+    if (!editingCourse || isSavingCourse) return;
 
     const exists = courses.find(c => c.id === editingCourse.id);
     let updatedCourses: Course[];
@@ -1445,9 +1449,18 @@ solve()`
       updatedCourses = [editingCourse, ...courses];
     }
 
-    onUpdateCourses(updatedCourses);
-    saveCoursesToFirestore(updatedCourses).catch(() => {});
-    setEditingCourse(null);
+    setIsSavingCourse(true);
+    setCourseSaveError(null);
+    try {
+      await saveCoursesToFirestore(updatedCourses);
+      onUpdateCourses(updatedCourses, { skipFirestoreSave: true });
+      setEditingCourse(null);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown Firebase error';
+      setCourseSaveError(`Could not publish this course to Firebase: ${message}`);
+    } finally {
+      setIsSavingCourse(false);
+    }
   };
 
   const handleCourseJsonImport = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -2466,20 +2479,29 @@ solve()`
                       <>
                         <button
                           onClick={() => setEditingCourse(null)}
+                          disabled={isSavingCourse}
                           className="px-4 py-2 border border-slate-300 text-slate-700 text-sm font-bold rounded-lg hover:bg-slate-100 cursor-pointer"
                         >
                           Cancel
                         </button>
                         <button
                           onClick={handleSaveCourse}
-                          className="px-5 py-2 bg-bitwise-600 hover:bg-bitwise-700 text-white text-sm font-bold rounded-lg shadow-sm cursor-pointer"
+                          disabled={isSavingCourse}
+                          className="px-5 py-2 bg-bitwise-600 hover:bg-bitwise-700 text-white text-sm font-bold rounded-lg shadow-sm cursor-pointer disabled:cursor-wait disabled:opacity-60"
                         >
-                          Save & Publish
+                          {isSavingCourse ? 'Publishing...' : 'Save & Publish'}
                         </button>
                       </>
                     )}
                   </div>
                 </div>
+
+                {courseSaveError && (
+                  <div role="alert" className="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">
+                    <i className="fa-solid fa-triangle-exclamation mr-2"></i>
+                    {courseSaveError}
+                  </div>
+                )}
 
                 {isInstructor && (
                   <div className="mb-6 p-4 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900 flex items-start gap-3">

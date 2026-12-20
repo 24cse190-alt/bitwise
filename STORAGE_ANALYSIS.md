@@ -21,8 +21,8 @@ Key directories:
 
 Firebase Project: "ipd2026" (projectId)
 Auth Domain: ipd2026.firebaseapp.com
-Collections used: users, instructors, user_progress, submissions, config
-                  (course_catalog doc inside config)
+Collections used: users, instructors, user_progress, submissions, courses, config
+                  (course_catalog_index and legacy course_catalog docs)
 
 ================================================================================
 2. LOCALSTORAGE KEYS INVENTORY (All Read/Write Points)
@@ -79,9 +79,14 @@ Collection: submissions
   executionTime, memory, timestamp, testResults[], tabSwitchesDuringTest,
   proctorFlag, proctorNote
 
-Collection: config (single doc)
-- Doc ID: "course_catalog"
-- Fields: courses[] (full Course[] array), updatedAt
+Collection: config
+- Doc ID: "course_catalog_index"
+- Fields: schemaVersion, courseIds[], updatedAt
+- Legacy doc ID: "course_catalog" (full Course[] array; read as migration fallback)
+
+Collection: courses (per-course)
+- Doc ID = Course ID
+- Fields: full Course record plus any preserved per-course metadata
 
 ================================================================================
 4. DATA FLOW DIAGRAMS
@@ -103,22 +108,24 @@ User enters email/pass -> loginUser() (firebase.ts:325)
   |                 syncProgressWithFirestore() pulls from 'user_progress' collection
   |                 or falls back to localStorage 'bitwise_progress_<user>'
 
-B) COURSE DATA FLOW (Dual Source of Truth - PROBLEMATIC)
---------------------------------------------------------
+B) COURSE DATA FLOW
+-------------------
 App.tsx initializes:
   localStorage.getItem('bitwise_courses') -> if matches ver 'v4...' -> use
   else -> use MOCK_COURSES -> write to localStorage + save to Firestore
 
 Handle update (AdminDashboard / App):
   onUpdateCourses() -> App sets state + writes localStorage
-  -> saveCoursesToFirestore() writes to config/course_catalog (merges)
+  -> saveCoursesToFirestore() writes full records to courses/{courseId}
+  -> config/course_catalog_index is written after all course documents succeed
 
 Refresh (App handleRefreshCourses):
-  loadCoursesFromFirestore() -> if exists -> set + write localStorage
-  else -> fall back to localStorage
+  loadCoursesFromFirestore() reads the index and per-course documents
+  -> falls back to legacy config/course_catalog and merges partial course metadata
+  else -> App falls back to localStorage
 
-This creates THREE sources: Mock constant, localStorage, Firestore doc.
-No authoritative merge logic — last-write-wins.
+The legacy config/course_catalog document is retained for migration fallback;
+new course publishes no longer write the entire catalog into that single document.
 
 C) PROGRESS FLOW (Local-first with async Firestore backup)
 ---------------------------------------------------------

@@ -357,10 +357,15 @@ const App: React.FC = () => {
   }, [user]);
 
   // Save courses when modified
-  const handleUpdateCourses = (newCourses: Course[]) => {
+  const handleUpdateCourses = (
+    newCourses: Course[],
+    options: { skipFirestoreSave?: boolean } = {}
+  ) => {
     setCourses(newCourses);
     localStorage.setItem('bitwise_courses', JSON.stringify(newCourses));
-    saveCoursesToFirestore(newCourses).catch(() => {});
+    if (!options.skipFirestoreSave) {
+      saveCoursesToFirestore(newCourses).catch(() => {});
+    }
   };
 
   const handleRefreshCourses = async () => {

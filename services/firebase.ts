@@ -2514,42 +2514,133 @@ export const fetchAllPracticeSubmissionsFromFirestore = async (courseId: string)
 };
 
 /**
- * Sync custom courses with Firestore
+ * Store full course records separately so the catalog is not limited by the
+ * maximum size of a single Firestore document.
  */
 export const saveCoursesToFirestore = async (courses: Course[]): Promise<void> => {
+  const courseIds = courses.map(course => course.id.trim());
+  if (
+    courses.some((course, index) => !courseIds[index] || course.id !== courseIds[index] || courseIds[index].includes('/')) ||
+    new Set(courseIds).size !== courseIds.length
+  ) {
+    throw new Error('Every course must have a unique Firestore-safe ID before it can be published.');
+  }
+
+  const writeBatchSize = 450;
   try {
-    localStorage.setItem('bitwise_courses', JSON.stringify(courses));
-    const coursesDocRef = doc(db, 'config', 'course_catalog');
-    const sanitizedCourses = sanitizeForFirestore({
-      courses,
+    const existingCourses = await getDocs(collection(db, 'courses'));
+    const existingById = new Map(existingCourses.docs.map(courseDoc => [courseDoc.id, courseDoc.data()]));
+    for (let start = 0; start < courses.length; start += writeBatchSize) {
+      const batch = writeBatch(db);
+      const courseChunk = courses.slice(start, start + writeBatchSize);
+      courseChunk.forEach(course => {
+        const existingData = existingById.get(course.id) || {};
+        const cleanCourse = sanitizeForFirestore(course);
+        const courseData = sanitizeForFirestore({
+          ...existingData,
+          ...cleanCourse,
+          id: course.id
+        });
+        batch.set(doc(db, 'courses', course.id), courseData);
+      });
+      await batch.commit();
+    }
+
+    await setDoc(doc(db, 'config', 'course_catalog_index'), sanitizeForFirestore({
+      schemaVersion: 1,
+      courseIds,
       updatedAt: new Date().toISOString()
-    });
-    await setDoc(coursesDocRef, sanitizedCourses);
-    firestoreReadCache.set('course-catalog', {
-      value: courses,
-      expiresAt: Date.now() + 60_000
-    });
+    }));
   } catch (err) {
     clearFirestoreReadCache('course-catalog');
-    console.warn('Failed to save courses catalog to Firestore:', err);
+    console.warn('Failed to save course documents to Firestore:', err);
+    throw err;
   }
+
+  try {
+    localStorage.setItem('bitwise_courses', JSON.stringify(courses));
+  } catch (err) {
+    console.warn('Course catalog was saved to Firestore but could not be cached locally:', err);
+  }
+
+  firestoreReadCache.set('course-catalog', {
+    value: courses,
+    expiresAt: Date.now() + 60_000
+  });
 };
 
 export const loadCoursesFromFirestore = async (): Promise<Course[] | null> => {
   return withFirestoreReadCache('course-catalog', async () => {
+    let indexedCourseIds: string[] | null = null;
+
     try {
-      const coursesDocRef = doc(db, 'config', 'course_catalog');
-      const snap = await getDoc(coursesDocRef);
-      if (snap.exists()) {
-        const data = snap.data();
-        if (Array.isArray(data.courses) && data.courses.length > 0) {
-          return data.courses as Course[];
+      const indexSnap = await getDoc(doc(db, 'config', 'course_catalog_index'));
+      const indexData = indexSnap.exists() ? indexSnap.data() : null;
+      if (indexData?.schemaVersion === 1) {
+        indexedCourseIds = [];
+        if (
+          !Array.isArray(indexData.courseIds) ||
+          !indexData.courseIds.every((id: unknown) => typeof id === 'string' && id.length > 0) ||
+          new Set(indexData.courseIds).size !== indexData.courseIds.length
+        ) {
+          throw new Error('The published course catalog index is invalid.');
         }
+        indexedCourseIds = indexData.courseIds;
+        const courseDocs = await getDocs(collection(db, 'courses'));
+        const docsById = new Map(courseDocs.docs.map(courseDoc => [courseDoc.id, courseDoc.data()]));
+        const missingIds = indexedCourseIds.filter(id => !docsById.has(id));
+        if (missingIds.length > 0) {
+          throw new Error(`Published course documents are missing: ${missingIds.join(', ')}`);
+        }
+
+        const indexedCourses = indexedCourseIds.map(id => {
+          const courseData = docsById.get(id);
+          if (!courseData || typeof courseData.title !== 'string' || !Array.isArray(courseData.modules)) {
+            throw new Error(`Published course "${id}" is missing its title or modules.`);
+          }
+          return { ...courseData, id } as Course;
+        });
+        return indexedCourses;
       }
     } catch (err) {
-      console.warn('Error loading courses catalog from Firestore:', err);
+      console.warn('Error loading indexed course documents from Firestore:', err);
+      if (indexedCourseIds) return null;
     }
-    return null;
+
+    let legacyCourses: Course[] = [];
+    try {
+      const legacyCatalog = await getDoc(doc(db, 'config', 'course_catalog'));
+      const data = legacyCatalog.exists() ? legacyCatalog.data() : null;
+      if (Array.isArray(data?.courses)) {
+        legacyCourses = data.courses.filter((course: unknown): course is Course =>
+          Boolean(course && typeof course === 'object' && typeof (course as Course).id === 'string')
+        );
+      }
+    } catch (err) {
+      console.warn('Error loading legacy course catalog from Firestore:', err);
+    }
+
+    let perCourseData = new Map<string, Record<string, unknown>>();
+    try {
+      const courseDocs = await getDocs(collection(db, 'courses'));
+      perCourseData = new Map(courseDocs.docs.map(courseDoc => [courseDoc.id, courseDoc.data()]));
+    } catch (err) {
+      console.warn('Error loading per-course records from Firestore:', err);
+    }
+
+    if (legacyCourses.length > 0) {
+      return legacyCourses.map(course => ({
+        ...course,
+        ...(perCourseData.get(course.id) || {}),
+        id: course.id
+      }));
+    }
+
+    const completeCourseDocs = Array.from(perCourseData, ([id, data]) => {
+      if (typeof data.title !== 'string' || !Array.isArray(data.modules)) return null;
+      return { ...data, id } as Course;
+    }).filter((course): course is Course => course !== null);
+    return completeCourseDocs.length > 0 ? completeCourseDocs : null;
   });
 };
 
