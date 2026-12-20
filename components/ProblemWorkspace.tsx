@@ -19,6 +19,14 @@ public class Main {
 }`;
     case 'python':
       return `# Starter code`;
+    case 'c':
+      return `#include <stdio.h>
+
+int main(void) {
+    // TODO: Read input from STDIN and write your solution here
+
+    return 0;
+}`;
     case 'cpp':
     case 'c++':
       return `#include <iostream>
@@ -49,9 +57,8 @@ const getProblemDefaultLanguage = (lesson: Lesson, course: Course): string => {
     /\b(?:programming in c|c programming|c language)\b/.test(courseIdentity);
   const lessonLanguage = lesson.language?.trim().toLowerCase();
 
-  if (isCProgrammingCourse || lessonLanguage === 'c' || lessonLanguage === 'c++') {
-    return 'cpp';
-  }
+  if (isCProgrammingCourse || lessonLanguage === 'c') return 'c';
+  if (lessonLanguage === 'c++') return 'cpp';
   return lessonLanguage || 'java';
 };
 
