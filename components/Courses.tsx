@@ -816,7 +816,6 @@ const Courses: React.FC<CoursesProps> = ({
                   }
                   onNavigateToLesson={(nextL) => setSelectedLesson(nextL)}
                   onClose={() => setSelectedLesson(null)}
-                  onOpenPlayground={onOpenPlayground}
                   onActivateWorkspace={() => { /* handled by parent via view state if needed */ }}
                 />
               ) : selectedLesson.type === 'algorithm' || selectedLesson.type === 'pseudocode' || selectedLesson.type === 'flowchart' || selectedLesson.type === 'mcq' ? (

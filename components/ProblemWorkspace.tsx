@@ -43,6 +43,18 @@ solve();`;
   }
 };
 
+const getProblemDefaultLanguage = (lesson: Lesson, course: Course): string => {
+  const courseIdentity = `${course.id} ${course.title}`.toLowerCase().replace(/[_-]+/g, ' ');
+  const isCProgrammingCourse =
+    /\b(?:programming in c|c programming|c language)\b/.test(courseIdentity);
+  const lessonLanguage = lesson.language?.trim().toLowerCase();
+
+  if (isCProgrammingCourse || lessonLanguage === 'c' || lessonLanguage === 'c++') {
+    return 'cpp';
+  }
+  return lessonLanguage || 'java';
+};
+
 interface ProblemWorkspaceProps {
   lesson: Lesson;
   course: Course;
@@ -51,7 +63,6 @@ interface ProblemWorkspaceProps {
   onProgressUpdate: (updated: UserProgress) => void;
   onNavigateToLesson: (nextLesson: Lesson) => void;
   onClose?: () => void;
-  onOpenPlayground?: (code: string, language: string) => void;
   onActivateWorkspace?: () => void;
   isLessonAvailable?: () => boolean;
 }
@@ -64,24 +75,23 @@ const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
   onProgressUpdate,
   onNavigateToLesson,
   onClose,
-  onOpenPlayground,
   onActivateWorkspace,
   isLessonAvailable = () => true
 }) => {
   const problemMeta = lesson.problem;
   const username = user?.username || 'guest';
+  const defaultLanguage = getProblemDefaultLanguage(lesson, course);
 
   // State
   const [language, setLanguage] = useState<string>(() => {
-    return lesson.language || 'java';
+    return defaultLanguage;
   });
 
   const [code, setCode] = useState<string>(() => {
-    const defaultLang = lesson.language || 'java';
-    if (problemMeta?.starterTemplates && problemMeta.starterTemplates[defaultLang]) {
-      return problemMeta.starterTemplates[defaultLang];
+    if (problemMeta?.starterTemplates && problemMeta.starterTemplates[defaultLanguage]) {
+      return problemMeta.starterTemplates[defaultLanguage];
     }
-    return getCleanStarterTemplate(defaultLang);
+    return getCleanStarterTemplate(defaultLanguage);
   });
 
   const [activeTab, setActiveTab] = useState<'problem' | 'submissions' | 'hints'>('problem');
@@ -117,12 +127,11 @@ const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
 
   // Reset or update template on lesson change
   useEffect(() => {
-    const defaultLang = lesson.language || language || 'java';
-    setLanguage(defaultLang);
-    if (problemMeta?.starterTemplates && problemMeta.starterTemplates[defaultLang]) {
-      setCode(problemMeta.starterTemplates[defaultLang]);
+    setLanguage(defaultLanguage);
+    if (problemMeta?.starterTemplates && problemMeta.starterTemplates[defaultLanguage]) {
+      setCode(problemMeta.starterTemplates[defaultLanguage]);
     } else {
-      setCode(getCleanStarterTemplate(defaultLang));
+      setCode(getCleanStarterTemplate(defaultLanguage));
     }
     setTestResults([]);
     setSubmissionFeedback({ status: 'IDLE', message: '' });
@@ -130,7 +139,7 @@ const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
     setUnlockedNextLesson(null);
     setSessionTabSwitches(0);
     setElapsedSeconds(0);
-  }, [lesson.id]);
+  }, [lesson.id, course.id, defaultLanguage]);
 
   // Timer effect for challenge duration
   useEffect(() => {
@@ -587,10 +596,10 @@ const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
         </div>
       </header>
 
-      {/* Single-column workspace layout */}
-      <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-slate-950">
+      {/* Keep the editor visible beside the description on wider screens. */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 grid-rows-[minmax(100px,28vh)_minmax(220px,1fr)] overflow-hidden bg-slate-950 lg:grid-cols-2 lg:grid-rows-1">
         {/* Problem Description & Submissions */}
-        <div className="w-full flex flex-col border-b border-slate-800 bg-slate-950">
+        <div className="w-full min-h-0 flex flex-col overflow-hidden border-b border-slate-800 bg-slate-950 lg:border-b-0 lg:border-r">
           {/* Tab Navigation */}
           <div className="flex items-center justify-between gap-2 px-2 sm:px-4 py-2 bg-slate-900/90 border-b border-slate-800 text-xs shrink-0">
             <div className="flex gap-1 min-w-0 overflow-x-auto scrollbar-hide">
@@ -809,7 +818,7 @@ const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
         </div>
 
         {/* Code Editor & Judge0 Test Runner */}
-        <div className="w-full flex-1 min-h-0 flex flex-col bg-slate-900 overflow-hidden">
+        <div className="w-full min-h-0 flex flex-col bg-slate-900 overflow-hidden">
           {/* Editor Toolbar */}
           {isSplitScreenMode && (
             <div className="px-4 py-3 bg-red-950/80 border-b border-red-800 text-red-100 text-[12px] font-bold flex items-center justify-center gap-2 shrink-0 shadow-inner">
@@ -842,17 +851,6 @@ const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
               </button>
             </div>
 
-            <div className="flex items-center gap-1.5 ml-auto">
-              {onOpenPlayground && (
-                <button
-                  onClick={() => onOpenPlayground(code, language)}
-                  className="text-xs text-slate-400 hover:text-white p-1.5 rounded"
-                  title="Open in Code Playground"
-                >
-                  <i className="fa-solid fa-arrow-up-right-from-square"></i>
-                </button>
-              )}
-            </div>
           </div>
 
           {/* Code Editor TextArea */}
@@ -890,7 +888,7 @@ const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
           </div>
 
           {/* Test Cases & Validation Panel */}
-          <div className="h-64 max-h-[42vh] min-h-[220px] border-t border-slate-800 bg-slate-900 flex flex-col shrink-0 overflow-hidden">
+          <div className="h-[34%] max-h-[230px] min-h-[110px] border-t border-slate-800 bg-slate-900 flex flex-col shrink-0 overflow-hidden">
             {/* Test Case Tab Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 px-2 sm:px-4 py-2 bg-slate-800/80 border-b border-slate-800 shrink-0">
               <div className="flex min-w-0 max-w-full items-center gap-1.5 overflow-x-auto scrollbar-hide text-xs">
